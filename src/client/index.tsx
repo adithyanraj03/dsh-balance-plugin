@@ -764,7 +764,8 @@ function renderAlibaba(data: BalanceResponse, model?: string): DisplayState {
     discount: discount?.percent,
     discountScope: discount?.scope,
     note: typeof info?.note === 'string' ? info.note : undefined,
-    needsLogin: used === undefined && typeof info?.note === 'string' && info.note.startsWith('bl session expired'),
+    needsLogin: used === undefined && typeof info?.note === 'string'
+      && (info.note.startsWith('bl session expired') || info.note.startsWith('bl CLI not found')),
     dotColor: used === undefined || used < 90
       ? 'var(--dsw-alias-state-success-primary)'
       : 'var(--dsw-alias-state-error-primary)',
@@ -1830,8 +1831,9 @@ export function BalanceChip({
       void refresh()
     }
   }
-  // The sign-in button in the percentage slot: ask the host to open the login
-  // terminal, then re-read so the percentage appears once sign-in completes.
+  // The setup button in the percentage slot: ask the host to install the CLI
+  // when it is missing and/or open the login terminal, then re-read so the
+  // percentage appears once sign-in completes.
   const triggerLogin = (): void => {
     void fetch(`${BALANCE_ENDPOINT}?kind=alibaba&login=1`, { headers: { accept: 'application/json' } })
       .then(() => { if (showcase) void loadShowcase(); else void refresh() })
@@ -1897,7 +1899,7 @@ export function BalanceChip({
               percentage slot becomes a sign-in affordance (refresh + %); the
               whole chip is the button that launches the login terminal. */}
           {view.provider === 'alibaba' && view.needsLogin ? (
-            <span style={loginButtonStyle} aria-label="Sign in to Alibaba Cloud Token Plan">
+            <span style={loginButtonStyle} aria-label="Set up Alibaba Cloud Token Plan (installs the CLI if needed, then signs in)">
               <RefreshGlyph />
               {'%'}
             </span>
@@ -1923,7 +1925,7 @@ export function BalanceChip({
           rect={tip.rect}
           bounds={tip.bounds}
           extra={showcaseExtra}
-          footer={showcase ? 'Click for the next provider' : (view.kind === 'ok' && view.needsLogin ? 'Click the chip to sign in' : undefined)}
+          footer={showcase ? 'Click for the next provider' : (view.kind === 'ok' && view.needsLogin ? 'Click the chip to set up / sign in' : undefined)}
         />
       )}
     </div>

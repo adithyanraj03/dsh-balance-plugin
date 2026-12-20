@@ -8,6 +8,19 @@ Every release is also published on [GitHub Releases](https://github.com/adithyan
 and on npm as [`@adithyanraj/dsh-balance-plugin`](https://www.npmjs.com/package/@adithyanraj/dsh-balance-plugin)
 (the unscoped `dsh-balance-plugin` name belongs to an unrelated package).
 
+## [0.16.2] — 2026-12-21
+
+### Added
+
+- **One click fixes the whole Alibaba setup.** The chip's % button now asks the
+  host to probe `bl` first: if the CLI is missing the terminal installs it
+  (`npm install -g bailian-cli --allow-scripts=bailian-cli`) and then signs in;
+  if it is present it just signs in with `bl auth login --oauth
+  --console-site international`. The window titles itself, echoes the exact
+  command, and stays open so a failure is readable. The chip is clickable for
+  a missing CLI as well as an expired session, and the footer reads
+  "Click the chip to set up / sign in".
+
 ## [0.16.1] — 2026-12-21
 
 ### Fixed

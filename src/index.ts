@@ -295,6 +295,20 @@ async function alibabaPlanFacts(skipAutoLogin = false): Promise<Record<string, u
   return facts
 }
 
+/**
+ * Whether a working `bl` is reachable right now, using the same resolver as a
+ * quota read so the setup terminal installs only when it really is missing.
+ * @returns true when `bl --version` succeeds.
+ */
+async function blAvailable(): Promise<boolean> {
+  try {
+    await runBl(['--version'])
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Turn a bl error blob into a short, actionable popover note. */
 function authNote(raw: string): string {
   if (/not logged in|expired|login|sign in/i.test(raw)) {
@@ -323,18 +337,34 @@ let lastAutoLogin = 0
 let lastManualLogin = 0
 
 /**
- * Open a visible terminal that runs the bl console login, so the user can
- * finish the browser flow without hunting for a shell. The CLI opens the
- * browser itself; `/k` keeps the window open afterwards. Windows only; a
- * no-op elsewhere. The session titles itself and echoes the exact command
- * before running it, so the user can see what launched and why.
+ * Build the shell script the setup terminal runs. If the CLI is missing it
+ * installs it first (the global install needs `--allow-scripts`, which is how
+ * bailian-cli's launcher is created), then signs in. The install uses `&` so a
+ * "already installed" no-op still proceeds to the login; a real failure stops
+ * the chain because `npm` exits non-zero.
+ * @param installed - whether a working `bl` was already found.
+ * @returns the command chain, without the title/echo prefix.
+ */
+export function setupScript(installed: boolean): string {
+  const login = 'bl auth login --oauth --console-site international'
+  if (installed) return login
+  return `npm install -g bailian-cli --allow-scripts=bailian-cli && ${login}`
+}
+
+/**
+ * Open a visible terminal that installs and/or signs in, so the user can finish
+ * the browser flow without hunting for a shell. The CLI opens the browser
+ * itself; `/k` keeps the window open afterwards so a failure is readable.
+ * Windows only; a no-op elsewhere. The session titles itself and echoes the
+ * exact command before running it.
+ * @param installed - whether `bl` is already available.
  * @returns whether a terminal was actually launched.
  */
-function launchLoginTerminal(): boolean {
+function launchSetupTerminal(installed: boolean): boolean {
   if (process.platform !== 'win32') return false
-  const login = 'bl auth login --oauth --console-site international'
+  const script = setupScript(installed)
   const child = spawn('cmd.exe', [
-    '/k', `title DSH balance - bl login & echo Running: ${login} & ${login}`,
+    '/k', `title DSH balance - bl setup & echo Running: ${script} & ${script}`,
   ], { detached: true, stdio: 'ignore', windowsHide: false })
   child.unref()
   return true
@@ -347,16 +377,21 @@ function launchLoginTerminal(): boolean {
 function maybeAutoLogin(note: unknown): void {
   const now = Date.now()
   if (!shouldAutoLogin(note, now, lastAutoLogin, process.env.DSH_BALANCE_AUTOLOGIN !== '1')) return
-  if (launchLoginTerminal()) lastAutoLogin = now
+  if (launchSetupTerminal(true)) lastAutoLogin = now
 }
 
-/** On-demand launch from the chip's sign-in button; bounded against double-clicks. */
-function manualLogin(): boolean {
+/**
+ * On-demand launch from the chip's button: installs the CLI when it is missing,
+ * then signs in. Bounded against double-clicks.
+ * @param installed - whether `bl` was found by the last probe.
+ */
+function manualLogin(installed: boolean): boolean {
   const now = Date.now()
   if (now - lastManualLogin < 5_000) return false
-  if (!launchLoginTerminal()) return false
+  if (!launchSetupTerminal(installed)) return false
   lastManualLogin = now
   blCache = undefined // re-read quota on the next poll once sign-in completes
+  blResolved = undefined // a fresh install may have moved the launcher
   return true
 }
 
@@ -454,10 +489,12 @@ async function handleBalance(ctx: Context, req: IncomingMessage, res: ServerResp
   }
   if (kind === 'alibaba') {
     const params = new URL(req.url ?? '/', 'http://internal').searchParams
-    // On-demand sign-in: the chip's refresh-% button asks the host to open the
-    // login terminal. Deliberate user action, so no cooldown beyond double-click.
+    // On-demand setup: the chip's button asks the host to install the CLI when
+    // it is missing and/or open the login terminal. Deliberate user action, so
+    // no cooldown beyond double-click protection.
     if (params.get('login') === '1') {
-      const launched = manualLogin()
+      const installed = await blAvailable()
+      const launched = manualLogin(installed)
       json(res, 200, {
         ok: true,
         provider: kind,
@@ -465,8 +502,10 @@ async function handleBalance(ctx: Context, req: IncomingMessage, res: ServerResp
           plan: 'Token Plan',
           source: 'none',
           note: launched
-            ? 'Login terminal opened — finish sign-in in the browser'
-            : 'Login terminal already opening — finish sign-in in the browser',
+            ? installed
+              ? 'Login terminal opened — finish sign-in in the browser'
+              : 'Setup terminal opened — installs the CLI, then signs in'
+            : 'Setup terminal already opening — finish in that window',
         },
       })
       return

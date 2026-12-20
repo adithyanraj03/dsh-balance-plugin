@@ -21,9 +21,9 @@ test('the chip requests an on-demand login terminal', () => {
   assert.match(client, /kind=alibaba&login=1/)
 })
 
-test('the percentage slot becomes a sign-in affordance when expired', () => {
+test('the percentage slot becomes a sign-in affordance when expired or missing', () => {
   assert.match(client, /needsLogin/)
-  assert.match(client, /Sign in to Alibaba Cloud Token Plan/)
+  assert.match(client, /Set up Alibaba Cloud Token Plan/)
 })
 
 test('the host serves the login action and clears the quota cache', () => {
