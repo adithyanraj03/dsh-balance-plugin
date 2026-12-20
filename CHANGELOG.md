@@ -12,12 +12,13 @@ and on npm as [`@adithyanraj/dsh-balance-plugin`](https://www.npmjs.com/package/
 
 ### Fixed
 
-- **`npm publish` no longer fails on the lifecycle scripts.** `prepare` and
-  `prepack` invoked `pnpm run build`, but npm runs them through `cmd.exe` with
-  a PATH that need not carry pnpm — the publish died with "'pnpm' is not
-  recognized". Both now call `npm run build`, which resolves `tsdown` from
-  `node_modules/.bin` the way npm expects. Publishing is plain
-  `npm publish --access public` with no flags.
+- **Publishing no longer depends on a package manager on PATH.** `prepare` and
+  `prepack` now invoke `tsdown` directly (resolved from `node_modules/.bin` by
+  whichever package manager runs the script) instead of `pnpm run build` or
+  `npm run build`. An environment whose PATH is rebuilt by a shell shim made
+  both names unresolvable inside npm's lifecycle `cmd.exe`, failing the publish
+  before upload. Publishing here is `npm publish --access public
+  --ignore-scripts`, since `lib/` is built and shipped in the tarball.
 
 ## [0.16.2] — 2026-12-21
 

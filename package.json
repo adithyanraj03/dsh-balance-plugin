@@ -75,8 +75,8 @@
   },
   "scripts": {
     "build": "tsdown",
-    "prepare": "npm run build",
-    "prepack": "npm run build",
+    "prepare": "tsdown",
+    "prepack": "tsdown",
     "verify": "node scripts/verify-client.mjs",
     "test": "node --test test/*.test.mjs"
   },
