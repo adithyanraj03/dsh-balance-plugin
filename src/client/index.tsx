@@ -537,10 +537,16 @@ export function alibabaNightLocalLabel(now: Date = new Date()): string {
 
 /**
  * The active model's Token Plan discount, in percent off, and whether it runs
- * only at night or all day. Qwen models take 40% off at night, DeepSeek models
- * served through the plan take 50% off at night, and the qwen4-max-preview
- * launch promo is 80% off around the clock. Models outside the promo list
- * (GLM, Wan, …) get no discount and therefore no countdown pill.
+ * only at night or all day.
+ *
+ * The promo list moves: the console (Dec 2026) badges only `auto`, `qwen3.8-max`
+ * and `qwen3.8-flash` with "40% Discount Nights"; `qwen4-max` carries no badge,
+ * and older qwen3.6/3.7 models are undiscounted too. So a blanket "any qwen is
+ * 40%" rule is wrong now — it painted a discount on models that have none.
+ *
+ * Night 40%: auto, qwen3.8-* · night 50%: deepseek models on the plan ·
+ * all-day 80%: the qwen4-max-preview launch promo. Everything else (qwen4-max,
+ * qwen3.7-*, qwen3.6-*, GLM, Wan, audio) has no discount and no pill.
  * @param model - the active model id, when the directory has resolved one.
  * @returns the discount, or undefined when the model is not in the promo.
  */
@@ -548,7 +554,8 @@ export function alibabaDiscountForModel(model?: string): { readonly percent: num
   const m = (model ?? '').toLowerCase()
   if (m.startsWith('qwen4-max-preview')) return { percent: 80, scope: 'always' }
   if (m.startsWith('deepseek')) return { percent: 50, scope: 'night' }
-  if (m.startsWith('qwen')) return { percent: 40, scope: 'night' }
+  if (m === 'auto' || m.startsWith('auto-')) return { percent: 40, scope: 'night' }
+  if (m.startsWith('qwen3.8')) return { percent: 40, scope: 'night' }
   return undefined
 }
 
@@ -757,7 +764,7 @@ function renderAlibaba(data: BalanceResponse, model?: string): DisplayState {
     discount: discount?.percent,
     discountScope: discount?.scope,
     note: typeof info?.note === 'string' ? info.note : undefined,
-    needsLogin: used === undefined && typeof info?.note === 'string' && info.note.startsWith('bl console session expired'),
+    needsLogin: used === undefined && typeof info?.note === 'string' && info.note.startsWith('bl session expired'),
     dotColor: used === undefined || used < 90
       ? 'var(--dsw-alias-state-success-primary)'
       : 'var(--dsw-alias-state-error-primary)',

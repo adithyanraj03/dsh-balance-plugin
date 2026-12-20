@@ -37,7 +37,7 @@ const shouldAutoLogin = new Function(`
   return shouldAutoLogin;
 `)()
 
-const EXPIRED = 'bl console session expired — run: bl auth login --console'
+const EXPIRED = 'bl session expired — click the chip to sign in'
 const NOW = 1_000_000_000_000
 
 test('only the expired-session note triggers a login terminal', () => {

@@ -27,6 +27,7 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { execFile, spawn } from 'node:child_process'
+import { statSync } from 'node:fs'
 import { promisify } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 // Type-only: pulls the webServer / credentials Context merges into this program.
@@ -144,13 +145,82 @@ const BL_CACHE_MS = 5 * 60_000
 /** A failed/expired read re-checks sooner so a re-login shows up quickly. */
 const BL_NONE_CACHE_MS = 60_000
 
-/** The official Model Studio CLI, when the user installed it (`npm i -g @modelstudio/cli`). */
+/** The official Model Studio CLI; override with DSH_BALANCE_BL. */
 const BL_COMMAND = process.env.DSH_BALANCE_BL ?? 'bl'
+
+/**
+ * Where an `npm i -g` install of the CLI can land when its directory is not on
+ * the host process's PATH (the desktop app inherits a different PATH than a
+ * user shell, and a reinstall can move the launcher). Checked only after a bare
+ * `bl` spawn fails, so a user-provided install always wins.
+ */
+function blCandidates(): string[] {
+  const home = process.env.USERPROFILE ?? process.env.HOME ?? ''
+  const appData = process.env.APPDATA ?? ''
+  const localAppData = process.env.LOCALAPPDATA ?? ''
+  const exts = process.platform === 'win32' ? ['.cmd', '.exe', ''] : ['']
+  const dirs = [
+    process.env.DSH_BALANCE_BL,
+    appData === '' ? undefined : `${appData}\\npm`,
+    localAppData === '' ? undefined : `${localAppData}\\hermes\\node`,
+    home === '' ? undefined : `${home}\\.local\\bin`,
+    process.env.ProgramFiles === undefined ? undefined : `${process.env.ProgramFiles}\\nodejs`,
+    home === '' ? undefined : `${home}\\.npm-global\\bin`,
+  ].filter((dir): dir is string => typeof dir === 'string' && dir !== '')
+  const found: string[] = []
+  for (const dir of dirs) {
+    for (const ext of exts) {
+      const candidate = ext === '' && /\.(cmd|exe)$/i.test(dir) ? dir : `${dir}\\bl${ext}`
+      try {
+        if (statSync(candidate).isFile()) found.push(candidate)
+      } catch { /* not there */ }
+    }
+  }
+  return found
+}
 
 const execFileAsync = promisify(execFile)
 
 /** One cached `bl usage token-plan` reading, shared by every chip poll. */
 let blCache: { at: number; facts: Record<string, unknown>; ttl: number } | undefined
+
+/** The launcher that worked last time, so later polls skip PATH probing. */
+let blResolved: string | undefined
+
+/**
+ * Run the CLI, falling back to a known install location when the bare name is
+ * not on the host's PATH. The desktop app inherits a different PATH than a
+ * user shell, so a working `bl` in the user's terminal can still be invisible
+ * to the app; that was the "bl CLI not found" chip state after a reinstall.
+ * @param args - fixed argument list (never user input).
+ * @returns the command's stdout.
+ */
+async function runBl(args: string[]): Promise<{ stdout: string }> {
+  const tryRun = async (command: string) => {
+    const result = await execFileAsync(command, args, { timeout: 20_000, windowsHide: true, shell: true })
+    return { stdout: String(result.stdout) }
+  }
+  if (blResolved !== undefined) {
+    const result = await tryRun(blResolved)
+    return result
+  }
+  try {
+    const result = await tryRun(BL_COMMAND)
+    blResolved = BL_COMMAND
+    return result
+  } catch (error) {
+    const code = (error as { code?: string | number }).code
+    if (code !== 'ENOENT' && code !== 1 && code !== 127) throw error
+    for (const candidate of blCandidates()) {
+      try {
+        const result = await tryRun(candidate)
+        blResolved = candidate
+        return result
+      } catch { /* try the next install location */ }
+    }
+    throw error
+  }
+}
 
 /**
  * Read the Token Plan usage windows through the official `bl` CLI — the only
@@ -171,11 +241,7 @@ async function alibabaPlanFacts(skipAutoLogin = false): Promise<Record<string, u
   try {
     // shell: true so Windows resolves bl.cmd; the argument list is fixed, so
     // nothing user-supplied reaches the shell string.
-    const { stdout } = await execFileAsync(BL_COMMAND, ['usage', 'token-plan', '--output', 'json'], {
-      timeout: 20_000,
-      windowsHide: true,
-      shell: true,
-    })
+    const { stdout } = await runBl(['usage', 'token-plan', '--output', 'json'])
     const parsed: unknown = JSON.parse(stdout)
     if (isRecord(parsed)) {
       if (isRecord(parsed.error)) {
@@ -219,6 +285,9 @@ async function alibabaPlanFacts(skipAutoLogin = false): Promise<Record<string, u
     facts.note = e.code === 'ENOENT' || /not recognized|not found/i.test(raw)
       ? 'bl CLI not found — npm install -g bailian-cli'
       : authNote(raw)
+    // A missing CLI or an expired session is an environment problem, not a
+    // transient failure: remember the launcher attempt and retry on the poll.
+    blResolved = undefined
     ttl = BL_NONE_CACHE_MS
   }
   maybeAutoLogin(skipAutoLogin ? undefined : facts.note)
@@ -229,7 +298,9 @@ async function alibabaPlanFacts(skipAutoLogin = false): Promise<Record<string, u
 /** Turn a bl error blob into a short, actionable popover note. */
 function authNote(raw: string): string {
   if (/not logged in|expired|login|sign in/i.test(raw)) {
-    return 'bl console session expired — run: bl auth login --console'
+    // The CLI renamed the command in 2.x: --oauth is the recommended flow and
+    // --console remains as a compatible alias.
+    return 'bl session expired — click the chip to sign in'
   }
   return 'bl quota read failed — click the chip to retry'
 }
@@ -244,7 +315,7 @@ const AUTO_LOGIN_COOLDOWN_MS = 10 * 60_000
  */
 export function shouldAutoLogin(note: unknown, now: number, lastSpawn: number, disabled: boolean): boolean {
   if (disabled) return false
-  if (typeof note !== 'string' || !note.startsWith('bl console session expired')) return false
+  if (typeof note !== 'string' || !note.startsWith('bl session expired')) return false
   return now - lastSpawn >= AUTO_LOGIN_COOLDOWN_MS
 }
 
@@ -261,7 +332,7 @@ let lastManualLogin = 0
  */
 function launchLoginTerminal(): boolean {
   if (process.platform !== 'win32') return false
-  const login = 'bl auth login --console --console-site international'
+  const login = 'bl auth login --oauth --console-site international'
   const child = spawn('cmd.exe', [
     '/k', `title DSH balance - bl login & echo Running: ${login} & ${login}`,
   ], { detached: true, stdio: 'ignore', windowsHide: false })

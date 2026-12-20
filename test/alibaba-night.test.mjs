@@ -108,8 +108,15 @@ test('per-model discounts follow the Token Plan promo list', () => {
   const { alibabaDiscountForModel } = loadNight()
   assert.deepEqual(alibabaDiscountForModel('qwen3.8-max'), { percent: 40, scope: 'night' })
   assert.deepEqual(alibabaDiscountForModel('qwen3.8-flash'), { percent: 40, scope: 'night' })
+  assert.deepEqual(alibabaDiscountForModel('auto'), { percent: 40, scope: 'night' })
   assert.deepEqual(alibabaDiscountForModel('deepseek-v4.1-flash-1017'), { percent: 50, scope: 'night' })
   assert.deepEqual(alibabaDiscountForModel('qwen4-max-preview'), { percent: 80, scope: 'always' })
+  // The Dec 2026 console badges neither qwen4-max nor the older qwen3.6/3.7
+  // tiers, so a blanket "any qwen" rule would paint a discount that is not
+  // being applied to the bill.
+  assert.equal(alibabaDiscountForModel('qwen4-max'), undefined)
+  assert.equal(alibabaDiscountForModel('qwen3.7-plus'), undefined)
+  assert.equal(alibabaDiscountForModel('qwen3.6-flash'), undefined)
   assert.equal(alibabaDiscountForModel('glm-5.3'), undefined)
   assert.equal(alibabaDiscountForModel(undefined), undefined)
 })

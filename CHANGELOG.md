@@ -8,6 +8,31 @@ Every release is also published on [GitHub Releases](https://github.com/adithyan
 and on npm as [`@adithyanraj/dsh-balance-plugin`](https://www.npmjs.com/package/@adithyanraj/dsh-balance-plugin)
 (the unscoped `dsh-balance-plugin` name belongs to an unrelated package).
 
+## [0.16.1] — 2026-12-21
+
+### Fixed
+
+- **"bl CLI not found" while `bl` worked in a terminal.** The desktop app
+  inherits a different PATH than a shell, so a global install under
+  `%APPDATA%\\npm` (or an older one under the local node bin directory) was
+  invisible to the spawn. The host now falls back through the known install
+  locations, remembers the launcher that worked, and re-probes after a failure
+  so a fresh `npm i -g` is picked up without a restart.
+- **Sign-in follows the CLI's current flow.** bailian-cli 2.25 documents
+  `--oauth` as the recommended login (`--console` is now the compatible alias),
+  so the terminal opens `bl auth login --oauth --console-site international`,
+  and the expired-session note reads "click the chip to sign in" instead of
+  quoting a command that changed.
+
+### Changed
+
+- **The discount table tracks the current promo list.** The console badges only
+  `auto`, `qwen3.8-max` and `qwen3.8-flash` with "40% Discount Nights";
+  `qwen4-max` carries no badge and the qwen3.6/3.7 tiers are undiscounted. The
+  blanket "any qwen gets 40%" rule painted a pill on models that are billed at
+  full price, so those now show no pill. DeepSeek-on-plan (50% nights) and the
+  qwen4-max-preview launch promo (80% all day) are unchanged.
+
 ## [0.16.0] — 2026-11-12
 
 ### Changed
