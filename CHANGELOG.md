@@ -8,6 +8,17 @@ Every release is also published on [GitHub Releases](https://github.com/adithyan
 and on npm as [`@adithyanraj/dsh-balance-plugin`](https://www.npmjs.com/package/@adithyanraj/dsh-balance-plugin)
 (the unscoped `dsh-balance-plugin` name belongs to an unrelated package).
 
+## [0.16.3] — 2026-12-21
+
+### Fixed
+
+- **`npm publish` no longer fails on the lifecycle scripts.** `prepare` and
+  `prepack` invoked `pnpm run build`, but npm runs them through `cmd.exe` with
+  a PATH that need not carry pnpm — the publish died with "'pnpm' is not
+  recognized". Both now call `npm run build`, which resolves `tsdown` from
+  `node_modules/.bin` the way npm expects. Publishing is plain
+  `npm publish --access public` with no flags.
+
 ## [0.16.2] — 2026-12-21
 
 ### Added
